@@ -91,7 +91,7 @@ Noisy 그대로의 PESQ-WB: 1.431 (배포 validation 1.395와 비슷한 난이�
 - M1에서는 불가(E4)라 Kaggle T4에서 실행 (`train_gan.py`, `kaggle_train.ipynb`).
 - 공식 레시피(ClearerVoice-Studio train/speech_enhancement, MossFormerGAN_SE_16K.yaml): 손실 0.1·압축 RI + 0.9·압축 크기 + 0.2·파형 L1 + 0.05·GAN,
   판별기는 PESQ 예측(MetricGAN). 공식 코드의 `power_uncompress(labels_real, pred_imag)` 오타는 `(pred_real, pred_imag)`로 고침.
-- 사전학습 가중치는 VoiceBank-DEMAND(화자 28명, 잡음 10종)로만 학습된 것이라(공식 학습 설정 파일 기준), 다양한 잡음으로 추가 학습하면 처음 보는 잡음에서 오를 여지가 큼.
+- 공식 학습 설정 파일의 데이터 목록이 VoiceBank-DEMAND(화자 28명, 잡음 10종)라서 사전학습 가중치도 이 데이터로 학습됐다고 추정 (모델 카드에 명시는 없음). 그렇다면 다양한 잡음으로 추가 학습할 때 처음 보는 잡음에서 오를 여지가 큼.
 - 데이터: 동적 혼합(30% train 원본 쌍, 70% train clean + [train 잡음 40% | 외부 잡음 60%], SNR U[−5, 20] dB, 20% 확률로 잡음 2개), 2초 조각, lr 1e-4 코사인.
 - 검증: 1000 스텝마다 validation과 val_unseen PESQ 평균으로 best 선택. 결과는 실행이 끝나면 기록.
 
