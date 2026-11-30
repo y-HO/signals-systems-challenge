@@ -27,6 +27,8 @@ Noisy 그대로의 PESQ-WB: 1.431 (배포 validation 1.395와 비슷한 난이�
 | E2 | MossFormerGAN-SE-16K 사전학습 그대로 | 3.135 | 18.94 | 2.934 | val_unseen은 E5와 동일 경로 |
 | E3 | FRCRN 파인튜닝 (train + 외부 잡음 동적 혼합) | – | – | – | **중단**: M1에서 너무 느림 (아래 3절) |
 | E4 | MossFormerGAN 파인튜닝 | – | – | – | **불가**: M1 메모리 부족 (아래 3절) |
+| E6 | MossFormer2-SE-48K 사전학습 그대로 | – | – | 2.411 | 처음 보는 잡음에서 더 낮음 |
+| E7 | E5 출력에 입력 3~10% 되섞기 | 3.595~2.975 | – | 2.861~2.572 | 모두 하락 |
 | **E5** | **잡음 라이브러리 차감 → MossFormerGAN** (제출 v1) | **3.883** | **25.31** | **2.934** (SNR 17.83) | 매칭 133개 PESQ 4.054, 비매칭 31개 3.151 |
 
 ## 2. 방법별 기록
@@ -74,6 +76,24 @@ Noisy 그대로의 PESQ-WB: 1.431 (배포 validation 1.395와 비슷한 난이�
   → 다음 개선 목표는 배경 웅성거림·정상성 광대역 잡음.
 - 제출 검증: 커밋을 새로 clone → `git lfs pull` → `python denoise.py` 실행. input 164개 → output 164개, 파일명 동일,
   16 kHz·모노·48,000샘플·PCM16 일치, output 기준 PESQ-WB 3.883 (16비트 저장 후에도 동일). M1에서 약 15분.
+
+### E6. MossFormer2-SE-48K 사전학습 그대로 (실패: 더 낮음)
+- 처음 보는 잡음 대응용 다른 후보. 16 kHz 입력을 48 kHz로 올려 처리한 뒤 다시 16 kHz로 내림 (Kaldi fbank 180차 → MossFormer2 MaskNet → 실수 마스크).
+- val_unseen PESQ-WB **2.411** (SNR 15.33) < MossFormerGAN 2.934. 종류별 ESC-50 2.693 / DEMAND 2.384 / WHAM! 2.150.
+- 원인 추정: 48 kHz 전대역용으로 학습된 모델이라 16 kHz에서 올린 입력(8 kHz 이상이 비어 있음)과 분포가 다르고, 크기만 바꾸는 실수 마스크라 위상을 고치지 못함. 모델도 55 M 파라미터로 무거움. → 제외.
+
+### E7. 출력에 입력 되섞기 (실패: 오히려 하락)
+- y' = (1−α)·ŷ + α·x. 말소리 왜곡이 줄면 PESQ가 오르는 경우가 있어 시험.
+- val_unseen: α=0 2.934 → 0.03 2.861 → 0.06 2.736 → 0.1 2.572. validation: 3.883 → 3.595 → 3.297 → 2.975.
+- 원인: 이 모델 출력은 왜곡보다 남은 잡음이 PESQ를 깎는 쪽이라, 잡음을 다시 더하면 바로 떨어짐. → 제외.
+
+### E8. MossFormerGAN GAN 파인튜닝 (Kaggle GPU, 진행 중)
+- M1에서는 불가(E4)라 Kaggle T4에서 실행 (`train_gan.py`, `kaggle_train.ipynb`).
+- 공식 레시피(ClearerVoice-Studio train/speech_enhancement, MossFormerGAN_SE_16K.yaml): 손실 0.1·압축 RI + 0.9·압축 크기 + 0.2·파형 L1 + 0.05·GAN,
+  판별기는 PESQ 예측(MetricGAN). 공식 코드의 `power_uncompress(labels_real, pred_imag)` 오타는 `(pred_real, pred_imag)`로 고침.
+- 사전학습 가중치는 VoiceBank-DEMAND(화자 28명, 잡음 10종)로만 학습된 것이라(공식 학습 설정 파일 기준), 다양한 잡음으로 추가 학습하면 처음 보는 잡음에서 오를 여지가 큼.
+- 데이터: 동적 혼합(30% train 원본 쌍, 70% train clean + [train 잡음 40% | 외부 잡음 60%], SNR U[−5, 20] dB, 20% 확률로 잡음 2개), 2초 조각, lr 1e-4 코사인.
+- 검증: 1000 스텝마다 validation과 val_unseen PESQ 평균으로 best 선택. 결과는 실행이 끝나면 기록.
 
 ## 3. 외부 자료 출처
 

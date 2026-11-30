@@ -96,6 +96,10 @@ class FRCRNWrap(nn.Module):
         return out[..., :T]
 
 
+def spec_bins(n_fft):
+    return n_fft // 2 + 1
+
+
 class MossFormer2SE48Wrap(nn.Module):
     """MossFormer2-SE-48K: 16 kHz 입력을 48 kHz로 올려 처리 후 다시 16 kHz로.
     Kaldi fbank(60) + delta + delta-delta (180차) -> MossFormer2 MaskNet -> STFT(1920 Hamming, hop 384) 실수 마스크."""
@@ -118,7 +122,9 @@ class MossFormer2SE48Wrap(nn.Module):
         d1 = torchaudio.functional.compute_deltas(fb.T)
         d2 = torchaudio.functional.compute_deltas(d1)
         feat = torch.cat([fb, d1.T, d2.T], 1)[None].to(a.device)
-        mask = self.net(feat)[-1][0]  # (F, frames)
+        mask = self.net(feat)[-1][0]
+        if mask.shape[0] != spec_bins(self.WIN):
+            mask = mask.T  # (F, frames)
         spec = torch.stft(a, self.WIN, self.HOP, self.WIN, window=self.window, center=False, return_complex=True)
         n = min(spec.shape[-1], mask.shape[-1])
         spec = spec[:, :n] * mask[:, :n]
