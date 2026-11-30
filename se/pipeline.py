@@ -25,9 +25,9 @@ def noise_floor(x, frame=512, hop=256):
 
 
 class Denoiser:
-    def __init__(self, weights=None, device="auto", use_library=True):
+    def __init__(self, weights=None, device="auto", use_library=True, arch=None):
         self.device = get_device(device) if isinstance(device, str) else device
-        self.model = load_model(weights or os.path.join(ROOT, "weights", "model.pt"), self.device)
+        self.model = load_model(weights or os.path.join(ROOT, "weights", "model.pt"), self.device, arch)
         self.library = None
         if use_library:
             from classic.reference import NoiseLibrary

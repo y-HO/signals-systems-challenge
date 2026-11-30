@@ -9,3 +9,4 @@ output_*/
 exp/
 data_ext/
 *.log
+colab_upload/

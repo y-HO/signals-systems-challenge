@@ -5,6 +5,7 @@ python evaluate.py --no-library                     # 딥러닝 단독
 python evaluate.py --data data_ext --split val_unseen   # 처음 보는 잡음 검증셋
 결과: 터미널에 잡음 종류별/전체 평균, --csv 로 파일별 결과 저장
 """
+
 import argparse
 import csv
 import os
@@ -19,7 +20,9 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 
 
 def snr_db(clean, est):
-    return 10 * np.log10(np.sum(clean ** 2) / (np.sum((clean - est) ** 2) + 1e-12) + 1e-12)
+    return 10 * np.log10(
+        np.sum(clean**2) / (np.sum((clean - est) ** 2) + 1e-12) + 1e-12
+    )
 
 
 def _score(args):
@@ -52,7 +55,12 @@ def evaluate_fn(fn, data, split, save=None, limit=None, verbose=False):
     if save:
         os.makedirs(save, exist_ok=True)
         for r, y in zip(rows, outs):
-            sf.write(os.path.join(save, os.path.basename(r["noisy_path"])), y, 16000, subtype="FLOAT")
+            sf.write(
+                os.path.join(save, os.path.basename(r["noisy_path"])),
+                y,
+                16000,
+                subtype="FLOAT",
+            )
     with ProcessPoolExecutor(max_workers=4) as ex:
         scores = list(ex.map(_score, list(zip(clean, outs))))
     for r, (p, s) in zip(rows, scores):
@@ -63,7 +71,13 @@ def evaluate_fn(fn, data, split, save=None, limit=None, verbose=False):
 def evaluate(model, device, data, split, batch=1, limit=None):
     """학습 중 검증용: 딥러닝 모델 단독."""
     from se.enhance import enhance_batch
-    return evaluate_fn(lambda x: enhance_batch(model, [x.astype(np.float32)], device)[0], data, split, limit=limit)
+
+    return evaluate_fn(
+        lambda x: enhance_batch(model, [x.astype(np.float32)], device)[0],
+        data,
+        split,
+        limit=limit,
+    )
 
 
 def summarize(rows, key="noise_category"):
@@ -74,7 +88,9 @@ def summarize(rows, key="noise_category"):
         groups = {}
         for r in rows:
             groups.setdefault(r.get(k, ""), []).append(r["pesq"])
-        out["by_" + k] = {g: (len(v), float(np.nanmean(v))) for g, v in sorted(groups.items())}
+        out["by_" + k] = {
+            g: (len(v), float(np.nanmean(v))) for g, v in sorted(groups.items())
+        }
     return out
 
 
@@ -83,14 +99,22 @@ def main():
     ap.add_argument("--weights", default=os.path.join(ROOT, "weights", "model.pt"))
     ap.add_argument("--data", default=ROOT)
     ap.add_argument("--split", default="validation")
-    ap.add_argument("--save", default=None, help="복원 WAV 저장 폴더 (예: output_validation)")
+    ap.add_argument(
+        "--save", default=None, help="복원 WAV 저장 폴더 (예: output_validation)"
+    )
     ap.add_argument("--device", default="auto")
     ap.add_argument("--limit", type=int, default=None)
     ap.add_argument("--csv", default=None)
-    ap.add_argument("--no-library", action="store_true", help="참조 잡음 차감 없이 딥러닝 단독")
+    ap.add_argument(
+        "--no-library", action="store_true", help="참조 잡음 차감 없이 딥러닝 단독"
+    )
+    ap.add_argument(
+        "--arch", default=None, help="arch 정보가 없는 원본 체크포인트 평가용"
+    )
     a = ap.parse_args()
     from se.pipeline import Denoiser
-    fn = Denoiser(a.weights, a.device, use_library=not a.no_library)
+
+    fn = Denoiser(a.weights, a.device, use_library=not a.no_library, arch=a.arch)
     t = time.time()
     rows = evaluate_fn(fn, a.data, a.split, a.save, a.limit, verbose=True)
     s = summarize(rows)
@@ -98,11 +122,14 @@ def main():
         print(f"  {k:22s} n={n:3d} PESQ={p:.3f}")
     for k, (n, p) in s["by_route"].items():
         print(f"  route={k:14s} n={n:3d} PESQ={p:.3f}")
-    print(f"[{a.split}] PESQ-WB={s['pesq']:.4f}  SNR={s['snr']:.2f} dB  ({len(rows)} files, {time.time()-t:.0f}s)")
+    print(
+        f"[{a.split}] PESQ-WB={s['pesq']:.4f}  SNR={s['snr']:.2f} dB  ({len(rows)} files, {time.time()-t:.0f}s)"
+    )
     if a.csv:
         with open(a.csv, "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-            w.writeheader(); w.writerows(rows)
+            w.writeheader()
+            w.writerows(rows)
 
 
 if __name__ == "__main__":

@@ -33,6 +33,32 @@ class MossFormerGANWrap(nn.Module):
     def load_pretrained(self, sd):
         self.net.load_state_dict({k.replace("module.", ""): v for k, v in sd.items()}, strict=True)
 
+    freeze_blocks = -1  # 학습 시: dense_encoder + 앞쪽 N개 블록을 고정(no_grad)해 메모리 절약. -1이면 전체 학습
+
+    def _net_forward(self, xc):
+        """SyncANet.forward 와 동일한 계산. freeze_blocks>=0 이면 앞부분을 기울기 없이 계산."""
+        net = self.net
+        if self.freeze_blocks < 0 or not torch.is_grad_enabled():
+            return net(xc)
+        mag = torch.sqrt(xc[:, 0] ** 2 + xc[:, 1] ** 2).unsqueeze(1)
+        ph = torch.angle(torch.complex(xc[:, 0], xc[:, 1])).unsqueeze(1)
+        with torch.no_grad():
+            h = net.dense_encoder(torch.cat([mag, xc], 1))
+            for i in range(self.freeze_blocks):
+                h = net.blocks[i](h)
+        for i in range(self.freeze_blocks, net.n_layers):
+            h = net.blocks[i](h)
+        out_mag = net.mask_decoder(h) * mag
+        c = net.complex_decoder(h)
+        return out_mag * torch.cos(ph) + c[:, :1], out_mag * torch.sin(ph) + c[:, 1:2]
+
+    def trainable_parameters(self):
+        if self.freeze_blocks < 0:
+            return list(self.parameters())
+        mods = [self.net.blocks[i] for i in range(self.freeze_blocks, self.net.n_layers)]
+        mods += [self.net.mask_decoder, self.net.complex_decoder]
+        return [p for m in mods for p in m.parameters()]
+
     def compress(self, x):
         spec = torch.stft(x, self.N_FFT, self.HOP, self.WIN, window=self.window, center=True, return_complex=True)
         mag = (spec.abs() + 1e-12) ** self.COMP
@@ -42,7 +68,7 @@ class MossFormerGANWrap(nn.Module):
     def forward(self, x):
         T = x.shape[-1]
         nf = torch.sqrt(T / (torch.sum(x ** 2, dim=-1, keepdim=True) + 1e-8))
-        real, imag = self.net(self.compress(x * nf))
+        real, imag = self._net_forward(self.compress(x * nf))
         spec_c = torch.complex(real, imag).permute(0, 1, 3, 2).squeeze(1)
         mag = (spec_c.abs() + 1e-12) ** (1.0 / self.COMP)
         spec = torch.polar(mag, torch.angle(spec_c))
@@ -70,7 +96,47 @@ class FRCRNWrap(nn.Module):
         return out[..., :T]
 
 
-ARCHS = {"mossformergan": MossFormerGANWrap, "frcrn": FRCRNWrap}
+class MossFormer2SE48Wrap(nn.Module):
+    """MossFormer2-SE-48K: 16 kHz 입력을 48 kHz로 올려 처리 후 다시 16 kHz로.
+    Kaldi fbank(60) + delta + delta-delta (180차) -> MossFormer2 MaskNet -> STFT(1920 Hamming, hop 384) 실수 마스크."""
+    SR, WIN, HOP, NMEL = 48000, 1920, 384, 60
+
+    def __init__(self):
+        super().__init__()
+        from .mossformer2_se.mossformer2_se_wrapper import TestNet
+        self.net = TestNet()
+        self.register_buffer("window", torch.hamming_window(self.WIN, periodic=False), persistent=False)
+
+    def load_pretrained(self, sd):
+        self.net.load_state_dict({k.replace("module.", ""): v for k, v in sd.items()}, strict=True)
+
+    def _one(self, a):  # a: (T48,) 48 kHz, 정수 스케일
+        import torchaudio
+        fb = torchaudio.compliance.kaldi.fbank(a[None].cpu(), dither=0.0, frame_length=self.WIN / self.SR * 1000,
+                                               frame_shift=self.HOP / self.SR * 1000, num_mel_bins=self.NMEL,
+                                               sample_frequency=self.SR, window_type="hamming")
+        d1 = torchaudio.functional.compute_deltas(fb.T)
+        d2 = torchaudio.functional.compute_deltas(d1)
+        feat = torch.cat([fb, d1.T, d2.T], 1)[None].to(a.device)
+        mask = self.net(feat)[-1][0]  # (F, frames)
+        spec = torch.stft(a, self.WIN, self.HOP, self.WIN, window=self.window, center=False, return_complex=True)
+        n = min(spec.shape[-1], mask.shape[-1])
+        spec = spec[:, :n] * mask[:, :n]
+        return torch.istft(spec, self.WIN, self.HOP, self.WIN, window=self.window, center=False, length=a.shape[-1])
+
+    def forward(self, x):
+        from scipy.signal import resample_poly
+        dev = x.device
+        outs = []
+        for row in x.detach().cpu().numpy():
+            a = torch.from_numpy(resample_poly(row, 3, 1).astype(np.float32)).to(dev) * 32768.0
+            y = self._one(a).detach().cpu().numpy() / 32768.0
+            y = resample_poly(y, 1, 3)[: row.shape[-1]]
+            outs.append(np.pad(y, (0, row.shape[-1] - len(y))))
+        return torch.from_numpy(np.stack(outs).astype(np.float32)).to(dev)
+
+
+ARCHS = {"mossformergan": MossFormerGANWrap, "frcrn": FRCRNWrap, "mossformer2se48": MossFormer2SE48Wrap}
 
 
 def load_model(path, device="cpu", arch=None):
@@ -80,7 +146,7 @@ def load_model(path, device="cpu", arch=None):
     if arch is None:
         raise ValueError("arch를 알 수 없습니다 (--arch 지정)")
     model = ARCHS[arch]()
-    model.load_pretrained(ck["model"])
+    model.load_pretrained(ck["model"] if "model" in ck else ck)
     model.arch = arch
     return model.to(device).eval()
 
