@@ -17,7 +17,8 @@ BATCH = 96  # 한 번에 FFT할 라이브러리 구간 수 (메모리와 속도 
 MAX_SEGMENTS = 3  # 파일 하나를 덮는 데 쓸 최대 구간 수
 MIN_NEW_SAMPLES = 1600  # 새 구간이 최소 0.1초는 새로 덮어야 채택
 MIN_CORRELATION = 0.10  # 이보다 상관이 낮으면 "라이브러리에 없는 잡음"으로 판단
-LIBRARY_DIR = Path(__file__).resolve().parent / "noise_library"
+# 저장소 최상위/weights/noise_library
+LIBRARY_DIR = Path(__file__).resolve().parents[2] / "weights" / "noise_library"
 
 
 class NoiseLibrary:

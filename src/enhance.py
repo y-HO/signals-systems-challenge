@@ -1,8 +1,8 @@
 """음성 잡음 제거 모델 공용 모듈 (추론·학습·평가 공통).
 
 모델 코드 출처: ClearerVoice-Studio (Apache-2.0, commit 6b3774d)
-  - se/mossformer_gan/ : MossFormerGAN-SE-16K 생성기 (SyncANet)
-  - se/frcrn/          : FRCRN-SE-16K
+  - src/models/mossformer_gan/ : MossFormerGAN-SE-16K 생성기 (SyncANet)
+  - src/models/frcrn/          : FRCRN-SE-16K
 두 모델 모두 파형 (B, T) -> 파형 (B, T) 로 감싼다.
 """
 import numpy as np
@@ -26,7 +26,7 @@ class MossFormerGANWrap(nn.Module):
 
     def __init__(self):
         super().__init__()
-        from .mossformer_gan.generator import SyncANet
+        from .models.mossformer_gan.generator import SyncANet
         self.net = SyncANet(num_channel=64, num_features=self.N_FFT // 2 + 1)
         self.register_buffer("window", torch.hamming_window(self.WIN, periodic=True), persistent=False)
 
@@ -81,7 +81,7 @@ class FRCRNWrap(nn.Module):
 
     def __init__(self):
         super().__init__()
-        from .frcrn.frcrn import DCCRN
+        from .models.frcrn.frcrn import DCCRN
         self.net = DCCRN(complex=True, model_complexity=45, model_depth=14, log_amp=False,
                          padding_mode="zeros", win_len=640, win_inc=320, fft_len=640, win_type="hanning")
 
@@ -107,7 +107,7 @@ class MossFormer2SE48Wrap(nn.Module):
 
     def __init__(self):
         super().__init__()
-        from .mossformer2_se.mossformer2_se_wrapper import TestNet
+        from .models.mossformer2_se.mossformer2_se_wrapper import TestNet
         self.net = TestNet()
         self.register_buffer("window", torch.hamming_window(self.WIN, periodic=False), persistent=False)
 

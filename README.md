@@ -17,11 +17,11 @@ Python 3.10 이상 (테스트: Python 3.13.9, macOS Apple M1). 가중치는 Git 
 git lfs install
 git clone <저장소 주소> && cd <저장소 폴더>
 git checkout mossformergan-deep
-git lfs pull                     # weights/model.pt, classic/noise_library/*.npz 실제 파일 받기
+git lfs pull                     # weights/model.pt, weights/noise_library/*.npz 실제 파일 받기
 pip install -r requirements.txt
 ```
 
-`weights/model.pt`가 약 13 MB, `classic/noise_library/part*.npz`가 합계 약 91 MB이면 정상입니다 (수백 바이트면 LFS 포인터만 받아진 것).
+`weights/model.pt`가 약 13 MB, `weights/noise_library/part*.npz`가 합계 약 91 MB이면 정상입니다 (수백 바이트면 LFS 포인터만 받아진 것).
 
 ## 추론 (제출 형식)
 
@@ -46,12 +46,12 @@ GPU 메모리를 아끼기 위해 파일을 하나씩 처리합니다 (메모리
 
 ## Validation 점수 재현
 
-최상위에 배포 `validation/` 폴더(`samples.csv`, `noisy/`, `clean/`)를 두고:
+배포 데이터를 `data/validation/`(`samples.csv`, `noisy/`, `clean/`)에 두고:
 
 ```bash
-python evaluate.py --csv validation_scores.csv            # 제출 설정
-python evaluate.py --no-library                           # 딥러닝 단독
-python evaluate.py --save output_validation               # 복원 WAV도 저장
+python scripts/evaluate.py --csv work/validation_scores.csv   # 제출 설정
+python scripts/evaluate.py --no-library                       # 딥러닝 단독
+python scripts/evaluate.py --save work/output_validation      # 복원 WAV도 저장
 ```
 
 | 방법 | PESQ-WB | SNR (dB) |
@@ -62,7 +62,7 @@ python evaluate.py --save output_validation               # 복원 WAV도 저장
 | reference 브랜치 (잡음 차감 + 통계적 필터, 딥러닝 없음) | 3.301 | 23.78 |
 | **제출 v1: 잡음 차감 → MossFormerGAN** | **3.883** | **25.31** |
 
-전체 실험 과정, 실패한 시도와 원인은 [EXPERIMENTS.md](EXPERIMENTS.md)에 있습니다.
+전체 실험 과정, 실패한 시도와 원인은 [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)에 있습니다.
 
 ## 알고리즘
 
@@ -73,11 +73,11 @@ noisy ──► [1] 참조 잡음 탐색·차감 ──► 잡음 바닥이 1 dB
    └──────────────────────────────────────────────────────────►   [2] MossFormerGAN-SE-16K ──► output
 ```
 
-1. **참조 잡음 차감** (`classic/reference.py`, 1차 reference 브랜치 방식): train의 noisy − clean 잡음 파형 1,296개(라이브러리)에서
+1. **참조 잡음 차감** (`src/classic/reference.py`, 1차 reference 브랜치 방식): train의 noisy − clean 잡음 파형 1,296개(라이브러리)에서
    FFT 상호상관(정합 필터)으로 입력과 가장 잘 맞는 구간·시간 지연을 찾고(최대 3구간), 구간마다 최소제곱으로 크기를 맞춰 뺍니다.
    차감 전후 잡음 바닥(가장 조용한 10% 프레임의 평균 파워)이 1 dB 넘게 줄었을 때만 차감 결과를 씁니다.
    라이브러리에 없는 잡음(처음 보는 잡음)은 이 단계를 건너뜁니다.
-2. **MossFormerGAN-SE-16K** (`se/`): 400점 Hamming STFT(hop 100) → 크기 0.3승 압축 복소 스펙트럼 →
+2. **MossFormerGAN-SE-16K** (`src/models/mossformer_gan/`): 400점 Hamming STFT(hop 100) → 크기 0.3승 압축 복소 스펙트럼 →
    밀집 합성곱 인코더 → 시간축·주파수축 MossFormer(게이트 어텐션) + FSMN 블록 →
    크기 마스크 디코더 + 복소(실수·허수) 보정 디코더 → 압축 해제 → iSTFT. 입력은 RMS로 정규화한 뒤 출력에서 되돌립니다.
 
@@ -86,22 +86,37 @@ noisy ──► [1] 참조 잡음 탐색·차감 ──► 잡음 바닥이 1 dB
 | 파일 | 내용 | 출처 |
 | --- | --- | --- |
 | `weights/model.pt` | MossFormerGAN-SE-16K 생성기 가중치 (원본에서 optimizer 상태 제거) | huggingface.co/alibabasglab/MossFormerGAN_SE_16K, Apache-2.0 |
-| `se/mossformer_gan/`, `se/frcrn/` | 모델 코드 (수정 없이 사용) | github.com/modelscope/ClearerVoice-Studio commit 6b3774d, Apache-2.0 (`LICENSE` 동봉) |
-| `classic/noise_library/` | train noisy − clean 잡음 파형 (int16) | 배포 train 데이터만 사용 (`classic/build_noise_library.py`) |
+| `src/models/` | 모델 코드 (MossFormerGAN·FRCRN·MossFormer2, 수정 없이 사용) | github.com/modelscope/ClearerVoice-Studio commit 6b3774d, Apache-2.0 (`LICENSE` 동봉) |
+| `weights/noise_library/` | train noisy − clean 잡음 파형 (int16) | 배포 train 데이터만 사용 (`scripts/build_noise_library.py`) |
 
-학습·검증에 쓴 외부 잡음 데이터(ESC-50, WHAM!, DEMAND)는 용량 때문에 저장소에 넣지 않았고, 출처와 사용 범위는 EXPERIMENTS.md에 정리했습니다.
+학습·검증에 쓴 외부 잡음 데이터(ESC-50, WHAM!, DEMAND)는 용량 때문에 저장소에 넣지 않았고, 출처와 사용 범위는 docs/EXPERIMENTS.md에 정리했습니다.
 
 ## 폴더 구성
 
 ```
-denoise.py            제출용 추론 (input/ -> output/)
-evaluate.py           Validation PESQ-WB / SNR 계산
-train.py              파인튜닝 스크립트 (동적 혼합 + 외부 잡음 증강)
-se/pipeline.py        차감 + 딥러닝 파이프라인
-se/enhance.py         모델 래퍼 (MossFormerGAN, FRCRN)
-classic/              참조 잡음 차감 + 잡음 라이브러리
-tools/                외부 잡음 정리, '처음 보는 잡음' 검증셋 생성
-weights/model.pt      제출 가중치 (Git LFS)
-CHALLENGE_RULES.md    챌린지 규칙 요약
-EXPERIMENTS.md        실험 로그
+denoise.py              제출용 추론 (input/ -> output/)   ← 조교 실행은 이것만
+requirements.txt
+README.md
+src/                    추론 코드
+  pipeline.py             잡음 차감 + 딥러닝 파이프라인
+  enhance.py              모델 래퍼 (MossFormerGAN, FRCRN, MossFormer2)
+  classic/reference.py    참조 잡음 차감 (정합 필터)
+  models/                 모델 구조 코드 (ClearerVoice-Studio, Apache-2.0)
+weights/                제출 가중치 (Git LFS)
+  model.pt                MossFormerGAN-SE-16K
+  noise_library/          train 잡음 라이브러리
+scripts/                평가·학습·데이터 준비
+  evaluate.py             Validation PESQ-WB / SNR
+  train_gan.py            GAN 파인튜닝 (GPU용, Kaggle·Colab)
+  train.py                단순 파인튜닝 + 동적 혼합 데이터 생성기
+  prepare_noise.py        외부 잡음(ESC-50, WHAM!, DEMAND) 정리
+  make_unseen_val.py      '처음 보는 잡음' 검증셋 생성
+  build_noise_library.py  잡음 라이브러리 생성
+notebooks/              Kaggle·Colab 학습 노트북
+docs/                   CHALLENGE_RULES.md (규칙 요약), EXPERIMENTS.md (실험 로그)
+
+# git에 올리지 않는 폴더
+input/  output/         제출 입출력 (조교 형식)
+data/                   train/, validation/, ext/(외부 잡음·검증셋·사전학습 원본)
+work/                   실험 결과, 업로드용 압축 파일
 ```

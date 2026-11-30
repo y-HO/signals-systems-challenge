@@ -5,7 +5,7 @@ train의 각 쌍에서 섞인 잡음 = noisy − clean  (16비트 PCM이라 정�
 결과를 int16으로 압축해 noise_library/part0~3.npz로 나눠 저장 (GitHub 파일당 100 MB 제한)
 validation·테스트 데이터는 전혀 사용하지 않는다.
 
-사용법:  python build_noise_library.py --data 데이터폴더경로
+사용법:  python scripts/build_noise_library.py   (data/train -> weights/noise_library)
 """
 
 import argparse
@@ -20,9 +20,9 @@ N_SHARDS = 4  # 나눠 저장할 파일 수
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--data", type=Path, required=True)
+    parser.add_argument("--data", type=Path, default=Path(__file__).resolve().parents[1] / "data")
     parser.add_argument(
-        "--out", type=Path, default=Path(__file__).resolve().parent / "noise_library"
+        "--out", type=Path, default=Path(__file__).resolve().parents[1] / "weights" / "noise_library"
     )
     args = parser.parse_args()
 

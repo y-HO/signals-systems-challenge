@@ -2,7 +2,7 @@
 
 히든 테스트에는 train/validation에 없는 잡음이 포함되므로, 배포 validation(잡음 종류가 train과 겹침)과
 별도로 일반화 성능을 보기 위한 세트. SNR은 배포 데이터 분포(0/5/10/15 dB)를 따른다.
-출력: data_ext/val_unseen/{noisy,clean}/*.wav + samples.csv  (evaluate.py --data data_ext --split val_unseen)
+출력: data/ext/val_unseen/{noisy,clean}/*.wav + samples.csv  (scripts/evaluate.py --data data/ext --split val_unseen)
 """
 
 import csv
@@ -13,19 +13,20 @@ import numpy as np
 import soundfile as sf
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = os.path.join(ROOT, "data")
 
 
 def main(seed=123):
     rng = np.random.default_rng(seed)
-    out = os.path.join(ROOT, "data_ext", "val_unseen")
+    out = os.path.join(DATA, "ext", "val_unseen")
     os.makedirs(os.path.join(out, "noisy"), exist_ok=True)
     os.makedirs(os.path.join(out, "clean"), exist_ok=True)
     with open(
-        os.path.join(ROOT, "validation", "samples.csv"), encoding="utf-8-sig"
+        os.path.join(DATA, "validation", "samples.csv"), encoding="utf-8-sig"
     ) as f:
         rows = list(csv.DictReader(f))
     noises = sorted(
-        glob.glob(os.path.join(ROOT, "data_ext", "noise", "heldout", "*.wav"))
+        glob.glob(os.path.join(DATA, "ext", "noise", "heldout", "*.wav"))
     )
     groups = {}
     for p in noises:
@@ -34,7 +35,7 @@ def main(seed=123):
     snrs = [0.0, 5.0, 5.0, 10.0, 10.0, 10.0, 15.0, 15.0, 15.0]
     res = []
     for i, r in enumerate(rows):
-        c, sr = sf.read(os.path.join(ROOT, r["clean_path"]), dtype="float32")
+        c, sr = sf.read(os.path.join(DATA, r["clean_path"]), dtype="float32")
         kind = kinds[i % len(kinds)]
         p = groups[kind][rng.integers(len(groups[kind]))]
         n, _ = sf.read(p, dtype="float32")

@@ -12,7 +12,7 @@ import time
 import numpy as np
 import soundfile as sf
 
-from se.pipeline import Denoiser
+from src.pipeline import Denoiser
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 

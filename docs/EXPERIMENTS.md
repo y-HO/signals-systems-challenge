@@ -13,7 +13,7 @@ AI 활용 내역서와 최종 보고서에 옮겨 쓸 수 있도록, 시도한 �
 | **중요한 관찰** | validation 파일의 **81% (133/164)** 가 train 잡음 파형(noisy − clean)과 같은 녹음 구간을 공유 (정합 필터로 확인) |
 
 → 배포 validation 점수는 히든 테스트(처음 보는 잡음 포함)보다 낙관적이다. 그래서 학습에 쓰지 않은 외부 잡음으로
-**'처음 보는 잡음' 검증셋(val_unseen)** 을 따로 만들었다 (`tools/make_unseen_val.py`).
+**'처음 보는 잡음' 검증셋(val_unseen)** 을 따로 만들었다 (`scripts/make_unseen_val.py`).
 validation clean 164개 + heldout 잡음(ESC-50 fold 5, WHAM! 파일 1개, DEMAND 환경 2개), SNR 분포는 배포 데이터와 동일.
 Noisy 그대로의 PESQ-WB: 1.431 (배포 validation 1.395와 비슷한 난이도).
 
@@ -46,7 +46,7 @@ Noisy 그대로의 PESQ-WB: 1.431 (배포 validation 1.395와 비슷한 난이�
 - 속도(M1 GPU, 3초 파일 1개): MossFormerGAN 5.2초, FRCRN 1.7초. CPU에서는 MossFormerGAN 약 22초.
 
 ### E3. FRCRN 파인튜닝 (실패: 속도)
-- 설정: `train.py --arch frcrn --lr 5e-5 --batch 4 --seg 2.0`, 동적 혼합
+- 설정: `scripts/train.py --arch frcrn --lr 5e-5 --batch 4 --seg 2.0`, 동적 혼합
   (30% train 원본 쌍, 70% train clean + 잡음 풀[train 잡음 + ESC-50 + WHAM! + DEMAND] SNR U[-5, 20] dB, 20% 확률로 잡음 2개 섞기),
   손실 = 0.3승 압축 크기 MSE + 압축 복소 MSE (STFT 400/1024 두 해상도) + 파형 L1.
 - 단독 벤치마크에서는 스텝당 9초였지만, 실제 학습에서는 **스텝당 132초**까지 느려짐.
@@ -59,7 +59,7 @@ Noisy 그대로의 PESQ-WB: 1.431 (배포 validation 1.395와 비슷한 난이�
 - 원인: 시간축·주파수축 양쪽에 어텐션을 쓰는 구조라 활성값 메모리가 큼. M1 16 GB에서는 학습 불가로 판단.
 - 추론도 배치 8로 돌리면 스왑으로 30분 넘게 걸려서, 추론은 파일 하나씩(batch 1) 처리하도록 바꿈.
 - MPS에서 오래 걸리는 연산이 macOS GPU 감시에 걸려 취소되는 문제(`kIOGPUCommandBufferCallbackErrorImpactingInteractivity`)가
-  가끔 발생 → 실패 시 해당 파일만 CPU로 다시 계산하도록 처리 (`se/enhance.py`).
+  가끔 발생 → 실패 시 해당 파일만 CPU로 다시 계산하도록 처리 (`src/enhance.py`).
 
 ### E5. 잡음 라이브러리 차감 → MossFormerGAN (제출 v1)
 - 아이디어: reference 브랜치(1차)의 '참조 잡음 차감'은 train에 있는 잡음 녹음이 다시 나오면 거의 완벽하게 잡음을 빼지만,
@@ -88,7 +88,7 @@ Noisy 그대로의 PESQ-WB: 1.431 (배포 validation 1.395와 비슷한 난이�
 - 원인: 이 모델 출력은 왜곡보다 남은 잡음이 PESQ를 깎는 쪽이라, 잡음을 다시 더하면 바로 떨어짐. → 제외.
 
 ### E8. MossFormerGAN GAN 파인튜닝 (Kaggle GPU, 진행 중)
-- M1에서는 불가(E4)라 Kaggle T4에서 실행 (`train_gan.py`, `kaggle_train.ipynb`).
+- M1에서는 불가(E4)라 Kaggle T4에서 실행 (`scripts/train_gan.py`, `notebooks/kaggle_train.ipynb`).
 - 공식 레시피(ClearerVoice-Studio train/speech_enhancement, MossFormerGAN_SE_16K.yaml): 손실 0.1·압축 RI + 0.9·압축 크기 + 0.2·파형 L1 + 0.05·GAN,
   판별기는 PESQ 예측(MetricGAN). 공식 코드의 `power_uncompress(labels_real, pred_imag)` 오타는 `(pred_real, pred_imag)`로 고침.
 - 공식 학습 설정 파일의 데이터 목록이 VoiceBank-DEMAND(화자 28명, 잡음 10종)라서 사전학습 가중치도 이 데이터로 학습됐다고 추정 (모델 카드에 명시는 없음). 그렇다면 다양한 잡음으로 추가 학습할 때 처음 보는 잡음에서 오를 여지가 큼.

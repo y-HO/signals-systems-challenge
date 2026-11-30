@@ -1,6 +1,6 @@
 """제출 파이프라인: [참조 잡음 차감(선택)] -> [딥러닝 잡음 제거].
 
-1. classic/reference.py 의 NoiseLibrary(= train 데이터의 noisy - clean 잡음 파형 1,296개)에서
+1. src/classic/reference.py 의 NoiseLibrary(= train 데이터의 noisy - clean 잡음 파형 1,296개)에서
    정합 필터(FFT 상호상관)로 입력과 같은 잡음 구간을 찾아 크기를 맞춰 뺀다.
 2. 차감 전후 '잡음 바닥'(가장 조용한 10% 프레임 평균 파워)이 MATCH_DB 넘게 줄었으면
    라이브러리에 있는 잡음으로 보고 차감 결과를, 아니면 원래 입력을 딥러닝 모델에 넣는다.
@@ -30,7 +30,7 @@ class Denoiser:
         self.model = load_model(weights or os.path.join(ROOT, "weights", "model.pt"), self.device, arch)
         self.library = None
         if use_library:
-            from classic.reference import NoiseLibrary
+            from .classic.reference import NoiseLibrary
             self.library = NoiseLibrary()
         self.last_route = None
 

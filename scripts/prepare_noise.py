@@ -1,11 +1,11 @@
 """외부 잡음 데이터 준비 (학습용, 추론에는 사용하지 않음).
 
-입력: data_ext/dl/ 에 내려받은 원본
+입력: data/ext/dl/ 에 내려받은 원본
   - ESC-50 (github.com/karolpiczak/ESC-50 master.zip, CC BY-NC 3.0): esc50.zip (44.1 kHz -> 16 kHz)
   - WHAM! noise (HF philgzl/wham 미러, CC BY-NC 4.0): wham/*.parquet (48 kHz 스테레오 Opus -> 16 kHz 모노)
   - DEMAND (HF voice-biomarkers/DEMAND-acoustic-noise, CC BY 4.0): demand/*.parquet (16 kHz, 각 환경 ch01만 사용)
   (Zenodo DEMAND zip 경로도 지원: <ENV>_16k.zip)
-출력: data_ext/noise/train/*.wav, data_ext/noise/heldout/*.wav (16 kHz mono)
+출력: data/ext/noise/train/*.wav, data/ext/noise/heldout/*.wav (16 kHz mono)
   heldout = 학습에 쓰지 않는 잡음 -> '처음 보는 잡음' 검증용
     ESC-50 fold 5, WHAM 파일 하나(HELDOUT_WHAM), DEMAND parquet 하나(HELDOUT_DEMAND_PQ)
 """
@@ -20,8 +20,8 @@ import soundfile as sf
 from scipy.signal import resample_poly
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DL = os.path.join(ROOT, "data_ext", "dl")
-OUT = os.path.join(ROOT, "data_ext", "noise")
+DL = os.path.join(ROOT, "data", "ext", "dl")
+OUT = os.path.join(ROOT, "data", "ext", "noise")
 HELDOUT_DEMAND = {"PCAFETER", "NRIVER", "TBUS"}
 HELDOUT_WHAM = "train-002-000007.parquet"
 HELDOUT_DEMAND_PQ = "train-00011.parquet"

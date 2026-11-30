@@ -1,8 +1,8 @@
 """Validation 평가: 제출 파이프라인으로 noisy를 복원하고 clean 대비 PESQ-WB, SNR 계산.
 
-python evaluate.py                                  # validation/ 전체, 제출 설정 그대로
-python evaluate.py --no-library                     # 딥러닝 단독
-python evaluate.py --data data_ext --split val_unseen   # 처음 보는 잡음 검증셋
+python scripts/evaluate.py                          # data/validation 전체, 제출 설정 그대로
+python scripts/evaluate.py --no-library                     # 딥러닝 단독
+python scripts/evaluate.py --data data/ext --split val_unseen   # 처음 보는 잡음 검증셋
 결과: 터미널에 잡음 종류별/전체 평균, --csv 로 파일별 결과 저장
 """
 
@@ -16,7 +16,12 @@ import numpy as np
 import soundfile as sf
 from pesq import pesq
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 저장소 최상위
+sys.path.insert(0, ROOT)
+DATA = os.path.join(ROOT, "data")  # data/train, data/validation
+EXT = os.path.join(DATA, "ext")  # 외부 잡음, 처음 보는 잡음 검증셋, 사전학습 원본 가중치
 
 
 def snr_db(clean, est):
@@ -70,7 +75,7 @@ def evaluate_fn(fn, data, split, save=None, limit=None, verbose=False):
 
 def evaluate(model, device, data, split, batch=1, limit=None):
     """학습 중 검증용: 딥러닝 모델 단독."""
-    from se.enhance import enhance_batch
+    from src.enhance import enhance_batch
 
     return evaluate_fn(
         lambda x: enhance_batch(model, [x.astype(np.float32)], device)[0],
@@ -97,7 +102,7 @@ def summarize(rows, key="noise_category"):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--weights", default=os.path.join(ROOT, "weights", "model.pt"))
-    ap.add_argument("--data", default=ROOT)
+    ap.add_argument("--data", default=DATA)
     ap.add_argument("--split", default="validation")
     ap.add_argument(
         "--save", default=None, help="복원 WAV 저장 폴더 (예: output_validation)"
@@ -112,7 +117,7 @@ def main():
         "--arch", default=None, help="arch 정보가 없는 원본 체크포인트 평가용"
     )
     a = ap.parse_args()
-    from se.pipeline import Denoiser
+    from src.pipeline import Denoiser
 
     fn = Denoiser(a.weights, a.device, use_library=not a.no_library, arch=a.arch)
     t = time.time()

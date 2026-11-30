@@ -5,7 +5,7 @@ train/speech_enhancement, MossFormerGAN_SE_16K.yaml)를 따르되 데이터는 �
 판별기 손실 = (D(clean, clean) − 1)² + (D(clean, enh) − PESQ_norm)²   (PESQ_norm = (PESQ−1)/3.5, MetricGAN)
   * 공식 코드의 power_uncompress(labels_real, pred_imag) 오타는 (pred_real, pred_imag)로 고쳐서 사용
 
-python train_gan.py --out runs/gan1 --steps 20000 --batch 4
+python scripts/train_gan.py --out runs/gan1 --steps 20000 --batch 4
   --resume 하면 out/ckpt_last.pt 에서 이어서 학습 (Colab 끊김 대비)
 """
 
@@ -20,12 +20,18 @@ import torch
 import torch.nn.functional as F
 from pesq import pesq
 
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 저장소 최상위
+sys.path.insert(0, ROOT)
+DATA = os.path.join(ROOT, "data")  # data/train, data/validation
+EXT = os.path.join(DATA, "ext")  # 외부 잡음, 처음 보는 잡음 검증셋, 사전학습 원본 가중치
+
 from evaluate import evaluate, summarize
-from se.enhance import get_device, load_model, save_model
-from se.mossformer_gan.discriminator import Discriminator
+from src.enhance import get_device, load_model, save_model
+from src.models.mossformer_gan.discriminator import Discriminator
 from train import Mixer
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
 
 
 def _pesq_one(args):
@@ -75,22 +81,19 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--init",
-        default=os.path.join(
-            ROOT, "data_ext", "pretrained", "mossformergan_pretrained.pt"
-        ),
+        default=os.path.join(EXT, "pretrained", "mossformergan_pretrained.pt"),
     )
     ap.add_argument(
         "--disc",
-        default=os.path.join(
-            ROOT, "data_ext", "pretrained", "mossformergan_pretrained.disc.pt"
-        ),
+        default=os.path.join(EXT, "pretrained", "mossformergan_pretrained.disc.pt"),
     )
     ap.add_argument("--out", required=True)
-    ap.add_argument("--data", default=ROOT)
+    ap.add_argument("--data", default=DATA)
+    ap.add_argument("--ext", default=EXT, help="val_unseen 이 있는 폴더 (data/ext)")
     ap.add_argument(
         "--noise_dirs",
         nargs="*",
-        default=[os.path.join(ROOT, "data_ext", "noise", "train")],
+        default=[os.path.join(EXT, "noise", "train")],
     )
     ap.add_argument("--steps", type=int, default=20000)
     ap.add_argument("--batch", type=int, default=4)
@@ -191,7 +194,7 @@ def main():
             evaluate(
                 G,
                 dev,
-                os.path.join(a.data, "data_ext"),
+                a.ext,
                 "val_unseen",
                 limit=a.eval_limit,
             )

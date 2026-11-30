@@ -4,7 +4,7 @@ python train.py --init weights/mossformergan_pretrained.pt --out exp/ft1 --steps
 
 데이터
 - 음성: train/clean (1,296개, 3초)
-- 잡음 풀: train 잡음 (noisy - clean) + data_ext/noise/*.wav (DEMAND, ESC-50 등, tools/prepare_noise.py)
+- 잡음 풀: train 잡음 (noisy - clean) + data/ext/noise/*.wav (DEMAND, ESC-50 등, scripts/prepare_noise.py)
 - 매 스텝: p_orig 확률로 train 원본 (noisy, clean) 쌍, 나머지는 clean + 무작위 잡음 (SNR U[-5, 20] dB)
 손실 (CMGAN 계열): 압축 스펙트럼 RI + 크기 MSE + 파형 L1
 """
@@ -22,10 +22,16 @@ import soundfile as sf
 import torch
 import torch.nn.functional as F
 
-from se.enhance import get_device, load_model, save_model
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 저장소 최상위
+sys.path.insert(0, ROOT)
+DATA = os.path.join(ROOT, "data")  # data/train, data/validation
+EXT = os.path.join(DATA, "ext")  # 외부 잡음, 처음 보는 잡음 검증셋, 사전학습 원본 가중치
+
+from src.enhance import get_device, load_model, save_model
 from evaluate import evaluate, read_rows, summarize
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
 SR = 16000
 
 
@@ -130,16 +136,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--init",
-        default=os.path.join(
-            ROOT, "data_ext", "pretrained", "mossformergan_pretrained.pt"
-        ),
+        default=os.path.join(EXT, "pretrained", "mossformergan_pretrained.pt"),
     )
     ap.add_argument("--out", required=True)
-    ap.add_argument("--data", default=ROOT)
+    ap.add_argument("--data", default=DATA)
     ap.add_argument(
         "--noise_dirs",
         nargs="*",
-        default=[os.path.join(ROOT, "data_ext", "noise", "train")],
+        default=[os.path.join(EXT, "noise", "train")],
     )
     ap.add_argument("--steps", type=int, default=3000)
     ap.add_argument("--batch", type=int, default=4)
