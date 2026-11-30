@@ -213,7 +213,9 @@ def main():
 
     t0 = time.time()
     acc = []
+    t_start = time.time()
     for step in range(start + 1, a.steps + 1):
+        time_up = a.max_hours is not None and (time.time() - t_start) > a.max_hours * 3600
         G.train()
         D.train()
         x, y = mixer.batch(a.batch)
@@ -303,6 +305,9 @@ def main():
             print(msg, flush=True)
             log.write(msg + "\n")
             log.flush()
+            if time_up:
+                print(f"[time] {a.max_hours}h 경과, 종료", flush=True)
+                break
 
 
 if __name__ == "__main__":
