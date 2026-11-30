@@ -25,9 +25,7 @@ def main(seed=123):
         os.path.join(DATA, "validation", "samples.csv"), encoding="utf-8-sig"
     ) as f:
         rows = list(csv.DictReader(f))
-    noises = sorted(
-        glob.glob(os.path.join(DATA, "ext", "noise", "heldout", "*.wav"))
-    )
+    noises = sorted(glob.glob(os.path.join(DATA, "ext", "noise", "heldout", "*.wav")))
     groups = {}
     for p in noises:
         groups.setdefault(os.path.basename(p).split("_")[0], []).append(p)

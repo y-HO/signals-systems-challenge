@@ -20,9 +20,13 @@ N_SHARDS = 4  # 나눠 저장할 파일 수
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--data", type=Path, default=Path(__file__).resolve().parents[1] / "data")
     parser.add_argument(
-        "--out", type=Path, default=Path(__file__).resolve().parents[1] / "weights" / "noise_library"
+        "--data", type=Path, default=Path(__file__).resolve().parents[1] / "data"
+    )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=Path(__file__).resolve().parents[1] / "weights" / "noise_library",
     )
     args = parser.parse_args()
 

@@ -27,7 +27,9 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 저장소 최상위
 sys.path.insert(0, ROOT)
 DATA = os.path.join(ROOT, "data")  # data/train, data/validation
-EXT = os.path.join(DATA, "ext")  # 외부 잡음, 처음 보는 잡음 검증셋, 사전학습 원본 가중치
+EXT = os.path.join(
+    DATA, "ext"
+)  # 외부 잡음, 처음 보는 잡음 검증셋, 사전학습 원본 가중치
 
 from src.enhance import get_device, load_model, save_model
 from evaluate import evaluate, read_rows, summarize

@@ -7,6 +7,7 @@
    (처음 보는 잡음은 자동으로 2번 경로 = 딥러닝 단독)
 3. 딥러닝 모델(MossFormerGAN-SE-16K)이 남은 잡음을 제거한다.
 """
+
 import os
 
 import numpy as np
@@ -20,17 +21,20 @@ MATCH_DB = 1.0
 
 def noise_floor(x, frame=512, hop=256):
     f = np.lib.stride_tricks.sliding_window_view(x, frame)[::hop]
-    p = np.sort(np.mean(f ** 2, axis=1))
+    p = np.sort(np.mean(f**2, axis=1))
     return p[: max(1, len(p) // 10)].mean()
 
 
 class Denoiser:
     def __init__(self, weights=None, device="auto", use_library=True, arch=None):
         self.device = get_device(device) if isinstance(device, str) else device
-        self.model = load_model(weights or os.path.join(ROOT, "weights", "model.pt"), self.device, arch)
+        self.model = load_model(
+            weights or os.path.join(ROOT, "weights", "model.pt"), self.device, arch
+        )
         self.library = None
         if use_library:
             from .classic.reference import NoiseLibrary
+
             self.library = NoiseLibrary()
         self.last_route = None
 
