@@ -1,0 +1,93 @@
+# 실험 로그 (2차 챌린지 · 딥러닝 음성 잡음 제거)
+
+AI 활용 내역서와 최종 보고서에 옮겨 쓸 수 있도록, 시도한 방법과 결과, 실패 원인을 시간순으로 기록한다.
+모든 점수는 같은 조건(배포 validation 164개, 16 kHz, PESQ-WB `pesq==0.0.4`, SNR = 10·log10(Σc² / Σ(c−ŷ)²))에서 측정했다.
+
+## 0. 데이터 관찰
+
+| 항목 | 내용 |
+| --- | --- |
+| train / validation | 1,296 / 164개, 16 kHz 모노 3초 |
+| 잡음 | 23종 (NOISEX-92 390개 + Nonspeech 906개), SNR 0/5/10/15 dB |
+| Noisy 입력 그대로 | validation PESQ-WB 1.395, SNR 9.63 dB |
+| **중요한 관찰** | validation 파일의 **81% (133/164)** 가 train 잡음 파형(noisy − clean)과 같은 녹음 구간을 공유 (정합 필터로 확인) |
+
+→ 배포 validation 점수는 히든 테스트(처음 보는 잡음 포함)보다 낙관적이다. 그래서 학습에 쓰지 않은 외부 잡음으로
+**'처음 보는 잡음' 검증셋(val_unseen)** 을 따로 만들었다 (`tools/make_unseen_val.py`).
+validation clean 164개 + heldout 잡음(ESC-50 fold 5, WHAM! 파일 1개, DEMAND 환경 2개), SNR 분포는 배포 데이터와 동일.
+Noisy 그대로의 PESQ-WB: 1.431 (배포 validation 1.395와 비슷한 난이도).
+
+## 1. 실험 결과 요약
+
+| # | 방법 | Validation PESQ-WB | SNR (dB) | val_unseen PESQ-WB | 비고 |
+| --- | --- | --- | --- | --- | --- |
+| – | Noisy 입력 | 1.395 | 9.63 | 1.431 | |
+| – | (참고) reference 브랜치: 잡음 라이브러리 차감 + 통계적 필터 | 3.301 | 23.78 | – | 1차 챌린지 방식, 딥러닝 없음 |
+| E1 | FRCRN-SE-16K 사전학습 그대로 | 2.790 | 17.43 | – | |
+| E2 | MossFormerGAN-SE-16K 사전학습 그대로 | 3.135 | 18.94 | (측정 중) | |
+| E3 | FRCRN 파인튜닝 (train + 외부 잡음 동적 혼합) | – | – | – | **중단**: M1에서 너무 느림 (아래 3절) |
+| E4 | MossFormerGAN 파인튜닝 | – | – | – | **불가**: M1 메모리 부족 (아래 3절) |
+| **E5** | **잡음 라이브러리 차감 → MossFormerGAN** (제출 v1) | **3.883** | **25.31** | (측정 중) | 매칭 133개 PESQ 4.054, 비매칭 31개 3.151 |
+
+## 2. 방법별 기록
+
+### E1, E2. 사전학습 모델 zero-shot 비교
+- 이유: train이 음성 65분 분량이라 처음부터 학습한 모델은 처음 보는 잡음에 약할 가능성이 큼.
+  대규모 데이터(DNS Challenge 등)로 학습된 공개 가중치를 출발점으로 삼는 것이 히든 테스트 일반화에 유리하다고 판단.
+- 후보: ClearerVoice-Studio(Apache-2.0)의 16 kHz 음성 향상 모델 2종
+  - FRCRN-SE-16K: 복소 U-Net 2단 + FSMN, 복소 마스크 추정, 640점 Hann STFT (14.0 M 파라미터)
+  - MossFormerGAN-SE-16K: CMGAN 계열. 0.3승 압축 복소 스펙트럼 입력 → MossFormer(게이트 어텐션)+FSMN 블록 →
+    크기 마스크 디코더 + 복소 보정 디코더, PESQ 판별기(MetricGAN)로 적대 학습 (3.1 M 파라미터)
+- 결과: MossFormerGAN 3.135 > FRCRN 2.790. 잡음별로 보면 두 모델 모두 broadband_noise, hf_channel,
+  aircraft_cockpit, destroyer 계열(정상성 광대역 잡음, 낮은 SNR)에서 약하고(2.2~2.9),
+  alarm_siren, phone_dialing, bell처럼 조화 구조가 뚜렷한 잡음은 잘 지움(3.6~4.1).
+- 속도(M1 GPU, 3초 파일 1개): MossFormerGAN 5.2초, FRCRN 1.7초. CPU에서는 MossFormerGAN 약 22초.
+
+### E3. FRCRN 파인튜닝 (실패: 속도)
+- 설정: `train.py --arch frcrn --lr 5e-5 --batch 4 --seg 2.0`, 동적 혼합
+  (30% train 원본 쌍, 70% train clean + 잡음 풀[train 잡음 + ESC-50 + WHAM! + DEMAND] SNR U[-5, 20] dB, 20% 확률로 잡음 2개 섞기),
+  손실 = 0.3승 압축 크기 MSE + 압축 복소 MSE (STFT 400/1024 두 해상도) + 파형 L1.
+- 단독 벤치마크에서는 스텝당 9초였지만, 실제 학습에서는 **스텝당 132초**까지 느려짐.
+  원인: 외부 잡음 4,283개(약 1.3 GB)를 메모리에 올린 상태에서 MPS가 6 GB 이상을 쓰면서 16 GB 통합 메모리가 부족해져
+  스왑이 발생 (swap 사용량 3~8 GB 관찰). 4,000 스텝이면 6일이 걸려 중단.
+- 다음 시도: 잡음 풀을 디스크에서 필요할 때만 읽기, batch 2·1초 조각, 모델 일부(디코더)만 학습.
+
+### E4. MossFormerGAN 파인튜닝 (실패: 메모리)
+- batch 2 × 1초에서 스텝당 31~103초, MPS 메모리 13.5 GB. batch 4에서는 MPS 메모리 한도(20 GB) 초과로 중단.
+- 원인: 시간축·주파수축 양쪽에 어텐션을 쓰는 구조라 활성값 메모리가 큼. M1 16 GB에서는 학습 불가로 판단.
+- 추론도 배치 8로 돌리면 스왑으로 30분 넘게 걸려서, 추론은 파일 하나씩(batch 1) 처리하도록 바꿈.
+- MPS에서 오래 걸리는 연산이 macOS GPU 감시에 걸려 취소되는 문제(`kIOGPUCommandBufferCallbackErrorImpactingInteractivity`)가
+  가끔 발생 → 실패 시 해당 파일만 CPU로 다시 계산하도록 처리 (`se/enhance.py`).
+
+### E5. 잡음 라이브러리 차감 → MossFormerGAN (제출 v1)
+- 아이디어: reference 브랜치(1차)의 '참조 잡음 차감'은 train에 있는 잡음 녹음이 다시 나오면 거의 완벽하게 잡음을 빼지만,
+  처음 보는 잡음에는 쓸 수 없다. 딥러닝 모델은 처음 보는 잡음에도 동작하지만 정상성 광대역 잡음에서 약하다.
+  → 차감으로 먼저 큰 잡음을 빼고, 남은 잡음과 차감 오차를 딥러닝이 정리하게 한다.
+- 판단 규칙: 차감 전후 잡음 바닥(가장 조용한 10% 프레임 평균 파워)이 1 dB 넘게 줄면 '라이브러리에 있는 잡음'으로 보고
+  차감 결과를, 아니면 원래 입력을 MossFormerGAN에 넣는다. 처음 보는 잡음은 자동으로 딥러닝 단독 경로.
+- 결과: 매칭된 133개는 차감만 했을 때 3.390, MossFormerGAN 단독 3.132 → 차감 후 MossFormerGAN 4.054.
+  전체 3.883 (reference 3.301 대비 +0.58, MossFormerGAN 단독 대비 +0.75).
+- 주의: 이 향상은 validation 잡음 대부분이 train 잡음과 같은 녹음이기 때문. 히든 테스트에서 처음 보는 잡음의 비율만큼
+  향상 폭이 줄어든다. 처음 보는 잡음에서는 MossFormerGAN 단독 성능(val_unseen)이 그대로 점수가 된다.
+
+## 3. 외부 자료 출처
+
+| 자료 | 출처 / 버전 | 라이선스 | 사용 방식 |
+| --- | --- | --- | --- |
+| MossFormerGAN-SE-16K 코드·가중치 | github.com/modelscope/ClearerVoice-Studio (commit 6b3774d), huggingface.co/alibabasglab/MossFormerGAN_SE_16K | Apache-2.0 | 생성기 가중치만 추출해 `weights/model.pt`로 사용 (추론) |
+| FRCRN-SE-16K 코드·가중치 | 같은 저장소, huggingface.co/alibabasglab/FRCRN_SE_16K | Apache-2.0 | 비교 실험(E1, E3)만, 제출본 미사용 |
+| ESC-50 | github.com/karolpiczak/ESC-50 (master) | CC BY-NC 3.0 | 학습 잡음: fold 1~4 / 검증 잡음(val_unseen): fold 5. 사람 소리 7종 제외 |
+| WHAM! noise | huggingface.co/datasets/philgzl/wham (WHAM! 48 kHz 미러) | CC BY-NC 4.0 | train 분할 중 8개 파일: 7개 학습 잡음, 1개 val_unseen |
+| DEMAND | huggingface.co/datasets/voice-biomarkers/DEMAND-acoustic-noise | CC BY 4.0 | parquet 2개(환경 4개, ch01만): 1개 학습 잡음, 1개 val_unseen |
+| 잡음 라이브러리 | 배포 train의 noisy − clean (1,296개) | – | 추론 시 참조 잡음 차감. validation·테스트 데이터 미사용 |
+
+## 4. 참고 문헌
+- S. Zhao et al., "ClearerVoice-Studio: Bridging Advanced Speech Processing Research and Practical Deployment," arXiv:2506.19398, 2025. (MossFormerGAN-SE-16K, FRCRN-SE-16K 제공)
+- S. Zhao, B. Ma, "MossFormer: Pushing the Performance Limit of Monaural Speech Separation using Gated Single-Head Transformer with Convolution-Augmented Joint Self-Attentions," ICASSP 2023 (arXiv:2302.11824).
+- R. Cao, S. Abdulatif, B. Yang, "CMGAN: Conformer-based Metric GAN for Speech Enhancement," Interspeech 2022.
+- S. Zhao, B. Ma, K. N. Watcharasupat, W.-S. Gan, "FRCRN: Boosting Feature Representation Using Frequency Recurrence for Monaural Speech Enhancement," ICASSP 2022.
+- S.-W. Fu et al., "MetricGAN+: An Improved Version of MetricGAN for Speech Enhancement," Interspeech 2021.
+- B. Widrow et al., "Adaptive noise cancelling: Principles and applications," Proc. IEEE, 1975.
+- K. J. Piczak, "ESC: Dataset for Environmental Sound Classification," ACM MM 2015.
+- G. Wichern et al., "WHAM!: Extending Speech Separation to Noisy Environments," Interspeech 2019.
+- J. Thiemann, N. Ito, E. Vincent, "The Diverse Environments Multi-channel Acoustic Noise Database (DEMAND)," ICA 2013.

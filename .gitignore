@@ -1,0 +1,11 @@
+.venv/
+venv/
+__pycache__/
+input/
+output/
+train/
+validation/
+output_*/
+exp/
+data_ext/
+*.log
