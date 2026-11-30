@@ -26,7 +26,9 @@ def noise_floor(x, frame=512, hop=256):
 
 
 class Denoiser:
-    def __init__(self, weights=None, device="auto", use_library=True, arch=None):
+    def __init__(
+        self, weights=None, device="auto", use_library=True, arch=None, use_ext=True
+    ):
         self.device = get_device(device) if isinstance(device, str) else device
         self.model = load_model(
             weights or os.path.join(ROOT, "weights", "model.pt"), self.device, arch
@@ -35,7 +37,7 @@ class Denoiser:
         if use_library:
             from .classic.reference import NoiseLibrary
 
-            self.library = NoiseLibrary()
+            self.library = NoiseLibrary(use_ext=use_ext)
         self.last_route = None
 
     def __call__(self, x):
@@ -44,10 +46,22 @@ class Denoiser:
         inp = x
         self.last_route = "dnn"
         if self.library is not None:
-            noise, _ = self.library.estimate_noise(x)
-            residual = x - noise
-            drop = 10 * np.log10(noise_floor(x) / max(noise_floor(residual), 1e-20))
-            if drop > MATCH_DB:
-                inp, self.last_route = residual, "library+dnn"
+            # 확장 라이브러리(공개 원본 녹음)가 있으면 '기존만' / '기존+확장' 두 가지로 차감해 보고
+            # 잡음 바닥이 더 많이 줄어든 쪽을 쓴다 (깨끗한 음성 없이 판단 가능한 기준)
+            options = [False, True] if self.library.long is not None else [False]
+            best_drop, best_res = -np.inf, None
+            for use_long in options:
+                noise, _ = self.library.estimate_noise(x, use_long=use_long)
+                residual = x - noise
+                drop = 10 * np.log10(noise_floor(x) / max(noise_floor(residual), 1e-20))
+                if drop > best_drop:
+                    best_drop, best_res = drop, residual
+                    self.last_route = (
+                        "library+dnn" if not use_long else "library_ext+dnn"
+                    )
+            if best_drop > MATCH_DB:
+                inp = best_res
+            else:
+                self.last_route = "dnn"
         y = enhance_batch(self.model, [inp.astype(np.float32)], self.device)[0]
         return y.astype(np.float64)

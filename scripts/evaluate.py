@@ -118,10 +118,19 @@ def main():
     ap.add_argument(
         "--arch", default=None, help="arch 정보가 없는 원본 체크포인트 평가용"
     )
+    ap.add_argument(
+        "--no-ext", action="store_true", help="확장 잡음 라이브러리(공개 원본) 끄기"
+    )
     a = ap.parse_args()
     from src.pipeline import Denoiser
 
-    fn = Denoiser(a.weights, a.device, use_library=not a.no_library, arch=a.arch)
+    fn = Denoiser(
+        a.weights,
+        a.device,
+        use_library=not a.no_library,
+        arch=a.arch,
+        use_ext=not a.no_ext,
+    )
     t = time.time()
     rows = evaluate_fn(fn, a.data, a.split, a.save, a.limit, verbose=True)
     s = summarize(rows)

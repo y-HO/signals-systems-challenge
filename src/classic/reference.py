@@ -24,7 +24,7 @@ EXT_DIR = Path(__file__).resolve().parents[2] / "weights" / "noise_library_ext"
 
 
 class NoiseLibrary:
-    def __init__(self, folder=LIBRARY_DIR, ext_folder=EXT_DIR, use_ext=False):
+    def __init__(self, folder=LIBRARY_DIR, ext_folder=EXT_DIR, use_ext=True):
         parts = sorted(Path(folder).glob("part*.npz"))
         if not parts:
             raise FileNotFoundError(f"잡음 라이브러리를 찾을 수 없습니다: {folder}")
@@ -81,7 +81,7 @@ class NoiseLibrary:
         j = int(score.argmax())
         return float(score[j]), j
 
-    def best_match(self, y):
+    def best_match(self, y, use_long=True):
         """상관이 가장 큰 (점수, 라이브러리 번호, 지연)을 반환"""
         y_spec = np.fft.rfft(y, FFT_LEN).astype(np.complex64)
         best = (0.0, 0, 0)
@@ -100,7 +100,7 @@ class NoiseLibrary:
                     start + k,
                     int(lag if lag <= FFT_LEN // 2 else lag - FFT_LEN),
                 )
-        if self.long is not None:
+        if use_long and self.long is not None:
             sc, j = self._best_long(y)
             if sc > best[0]:
                 best = (
@@ -121,14 +121,14 @@ class NoiseLibrary:
             covered[lo:hi] = True
         return out, covered
 
-    def estimate_noise(self, y):
+    def estimate_noise(self, y, use_long=True):
         """입력 속 잡음 파형 추정값과, 그 추정이 덮는 샘플 위치를 반환"""
         n = len(y)
         estimate = np.zeros(n)
         covered = np.zeros(n, dtype=bool)
         search = y.copy()
         for _ in range(MAX_SEGMENTS):
-            _, index, lag = self.best_match(search)
+            _, index, lag = self.best_match(search, use_long)
             candidate, mask = self.place(index, lag, n)
             new = mask & ~covered  # 아직 안 덮인 부분만 새로 채움
             if new.sum() < MIN_NEW_SAMPLES:
