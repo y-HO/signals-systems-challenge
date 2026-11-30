@@ -106,6 +106,17 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--resume", action="store_true")
     ap.add_argument(
+        "--resume_from",
+        default=None,
+        help="다른 곳(예: 이전 Kaggle 실행 결과)의 ckpt_last.pt 에서 이어 학습",
+    )
+    ap.add_argument(
+        "--max_hours",
+        type=float,
+        default=None,
+        help="이 시간이 지나면 검증·저장 후 종료 (Kaggle 12시간 제한 대비)",
+    )
+    ap.add_argument(
         "--eval_limit", type=int, default=None, help="빠른 점검용: 검증 파일 수 제한"
     )
     a = ap.parse_args()
@@ -140,8 +151,13 @@ def main():
     schD = torch.optim.lr_scheduler.LambdaLR(optD, lam)
     start, best = 0, -1.0
     last = os.path.join(a.out, "ckpt_last.pt")
-    if a.resume and os.path.exists(last):
-        ck = torch.load(last, map_location="cpu", weights_only=False)
+    src = (
+        a.resume_from
+        if a.resume_from and os.path.exists(a.resume_from)
+        else (last if a.resume and os.path.exists(last) else None)
+    )
+    if src:
+        ck = torch.load(src, map_location="cpu", weights_only=False)
         G.net.load_state_dict(ck["G"])
         D.load_state_dict(ck["D"])
         optG.load_state_dict(ck["optG"])
@@ -202,18 +218,29 @@ def main():
         D.train()
         x, y = mixer.batch(a.batch)
         x, y = x.to(dev), y.to(dev)
-        o = gen_forward(G, x, y)
-        ones = torch.ones(x.shape[0], device=dev)
-        l_gan = F.mse_loss(D(o["ymag"], o["pmag"]).flatten(), ones)
-        l_mag = F.mse_loss(o["pmag"], o["ymag"])
-        l_ri = F.mse_loss(o["pr"], o["yr"]) + F.mse_loss(o["pi"], o["yi"])
-        l_t = torch.mean(torch.abs(o["yhat"] - o["y"]))
-        lossG = 0.1 * l_ri + 0.9 * l_mag + 0.2 * l_t + a.gan_w * l_gan
-        if not torch.isfinite(lossG):
-            print("nan loss, skip")
+        try:
+            o = gen_forward(G, x, y)
+            ones = torch.ones(x.shape[0], device=dev)
+            l_gan = F.mse_loss(D(o["ymag"], o["pmag"]).flatten(), ones)
+            l_mag = F.mse_loss(o["pmag"], o["ymag"])
+            l_ri = F.mse_loss(o["pr"], o["yr"]) + F.mse_loss(o["pi"], o["yi"])
+            l_t = torch.mean(torch.abs(o["yhat"] - o["y"]))
+            lossG = 0.1 * l_ri + 0.9 * l_mag + 0.2 * l_t + a.gan_w * l_gan
+            if not torch.isfinite(lossG):
+                print("nan loss, skip")
+                continue
+            optG.zero_grad(set_to_none=True)
+            lossG.backward()
+        except torch.OutOfMemoryError:
+            # GPU 메모리 부족: 배치를 절반으로 줄이고 계속
+            o = lossG = None
+            optG.zero_grad(set_to_none=True)
+            torch.cuda.empty_cache()
+            if a.batch == 1:
+                raise
+            a.batch //= 2
+            print(f"[oom] batch -> {a.batch}", flush=True)
             continue
-        optG.zero_grad(set_to_none=True)
-        lossG.backward()
         torch.nn.utils.clip_grad_norm_(params, 10.0)
         optG.step()
         schG.step()
@@ -252,7 +279,7 @@ def main():
             print(msg, flush=True)
             log.write(msg + "\n")
             log.flush()
-        if step % a.eval_every == 0 or step == a.steps:
+        if step % a.eval_every == 0 or step == a.steps or time_up:
             score, msg = validate(step)
             if score > best:
                 best = score
