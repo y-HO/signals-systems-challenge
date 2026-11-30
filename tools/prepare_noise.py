@@ -9,6 +9,7 @@
   heldout = 학습에 쓰지 않는 잡음 -> '처음 보는 잡음' 검증용
     ESC-50 fold 5, WHAM 파일 하나(HELDOUT_WHAM), DEMAND parquet 하나(HELDOUT_DEMAND_PQ)
 """
+
 import csv
 import io
 import os
@@ -25,7 +26,15 @@ HELDOUT_DEMAND = {"PCAFETER", "NRIVER", "TBUS"}
 HELDOUT_WHAM = "train-002-000007.parquet"
 HELDOUT_DEMAND_PQ = "train-00011.parquet"
 # 사람 목소리 계열은 '잡음'으로 쓰면 음성까지 지우도록 학습될 수 있어 제외
-ESC_EXCLUDE = {"crying_baby", "laughing", "coughing", "sneezing", "breathing", "snoring", "drinking_sipping"}
+ESC_EXCLUDE = {
+    "crying_baby",
+    "laughing",
+    "coughing",
+    "sneezing",
+    "breathing",
+    "snoring",
+    "drinking_sipping",
+}
 
 
 def trim_silence(x, thr=1e-3, win=1600):
@@ -56,7 +65,11 @@ def main():
         assert sr == 16000
         # 5분 파일을 30초 조각으로 저장
         for k in range(0, len(x) - 16000 * 5, 16000 * 30):
-            sf.write(os.path.join(OUT, split, f"demand_{env}_{k // 16000:03d}.wav"), x[k:k + 16000 * 30], 16000)
+            sf.write(
+                os.path.join(OUT, split, f"demand_{env}_{k // 16000:03d}.wav"),
+                x[k : k + 16000 * 30],
+                16000,
+            )
         nd += 1
     print("DEMAND envs:", nd)
 
@@ -70,18 +83,25 @@ def main():
             for r in rows:
                 if r["category"] in ESC_EXCLUDE:
                     continue
-                x, sr = sf.read(io.BytesIO(z.read(base + "audio/" + r["filename"])), dtype="float32")
+                x, sr = sf.read(
+                    io.BytesIO(z.read(base + "audio/" + r["filename"])), dtype="float32"
+                )
                 x = resample_poly(x, 160, 441).astype(np.float32)
                 x = trim_silence(x)
                 if len(x) < 16000:
                     continue
                 split = "heldout" if r["fold"] == "5" else "train"
-                sf.write(os.path.join(OUT, split, f"esc_{r['category']}_{r['filename']}"), x, 16000)
+                sf.write(
+                    os.path.join(OUT, split, f"esc_{r['category']}_{r['filename']}"),
+                    x,
+                    16000,
+                )
                 ne += 1
     print("ESC-50 clips:", ne)
 
     import glob
     import pyarrow.parquet as pq
+
     nw = 0
     for p in sorted(glob.glob(os.path.join(DL, "wham", "*.parquet"))):
         split = "heldout" if os.path.basename(p) == HELDOUT_WHAM else "train"
@@ -107,7 +127,13 @@ def main():
             elif sr != 16000:
                 continue
             for k in range(0, len(x) - 16000 * 5, 16000 * 30):
-                sf.write(os.path.join(OUT, split, f"demandpq_{tag}_{j:02d}_{k // 16000:03d}.wav"), x[k:k + 16000 * 30], 16000)
+                sf.write(
+                    os.path.join(
+                        OUT, split, f"demandpq_{tag}_{j:02d}_{k // 16000:03d}.wav"
+                    ),
+                    x[k : k + 16000 * 30],
+                    16000,
+                )
             ndp += 1
     print("DEMAND(parquet) envs:", ndp)
 
