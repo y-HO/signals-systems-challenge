@@ -45,7 +45,50 @@ def load_wav(p):
     return x
 
 
+def synth_noise(rng, L, sr=SR):
+    """인공 잡음 생성 (학습용). 무작위 색 잡음, 조화 험, 톤 묶음, 처프, 충격음, 진폭 변조 잡음."""
+    from scipy.signal import lfilter
+
+    t = np.arange(L) / sr
+    w = rng.standard_normal(L)
+    kind = rng.integers(6)
+    if kind == 0:  # 무작위 스펙트럼 기울기 색 잡음 (주파수 영역에서 1/f^a)
+        a = rng.uniform(-1.0, 2.0)
+        W = np.fft.rfft(w)
+        f = np.maximum(np.arange(len(W)), 1)
+        x = np.fft.irfft(W / f ** (a / 2), L)
+    elif kind == 1:  # 조화 험 (기본 주파수 무작위)
+        f0 = rng.uniform(40, 400)
+        K = int(min(30, 7000 // f0))
+        x = sum(
+            rng.uniform(0.1, 1)
+            / k
+            * np.sin(2 * np.pi * f0 * k * t + rng.uniform(0, 6.3))
+            for k in range(1, K + 1)
+        )
+    elif kind == 2:  # 비조화 톤 묶음
+        x = sum(
+            rng.uniform(0.2, 1) * np.sin(2 * np.pi * rng.uniform(100, 7000) * t)
+            for _ in range(rng.integers(1, 6))
+        )
+    elif kind == 3:  # 처프 (오르내림)
+        f1, f2 = rng.uniform(100, 7000, size=2)
+        x = np.sin(2 * np.pi * (f1 * t + (f2 - f1) / (2 * t[-1]) * t**2))
+    elif kind == 4:  # 충격음
+        x = np.zeros(L)
+        n = int(rng.uniform(0.002, 0.05) * sr)
+        for st in rng.integers(0, L - n, size=rng.integers(3, 60)):
+            x[st : st + n] += rng.standard_normal(n) * np.exp(-np.arange(n) / (n / 5))
+    else:  # 진폭 변조 대역 잡음
+        b = rng.uniform(0.05, 0.95)
+        x = lfilter([1 - b], [1, -b], w) if rng.random() < 0.5 else w
+        x = x * (1 + rng.uniform(0.3, 1) * np.sin(2 * np.pi * rng.uniform(0.3, 12) * t))
+    return (x + rng.uniform(0, 0.1) * w * np.std(x)).astype(np.float32)
+
+
 class Mixer:
+    p_synth = 0.0  # 인공 잡음 비율 (train_gan.py --p_synth)
+
     def __init__(self, data, seg, p_orig, snr_lo, snr_hi, noise_dirs, seed=0):
         self.rng = np.random.default_rng(seed)
         rows = read_rows(data, "train")
@@ -79,7 +122,9 @@ class Mixer:
             g = 10 ** (self.rng.uniform(-6, 6) / 20)
             return n * g, c * g
         c = self._crop(self.clean[i], L)
-        if self.ext and self.rng.random() < 0.6:
+        if self.rng.random() < self.p_synth:
+            nz = synth_noise(self.rng, L)
+        elif self.ext and self.rng.random() < 0.6:
             nz = self._crop(self.ext[self.rng.integers(len(self.ext))], L)
         else:
             nz = self._crop(self.noise[self.rng.integers(len(self.noise))], L)

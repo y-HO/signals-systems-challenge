@@ -102,6 +102,7 @@ def main():
     ap.add_argument("--lr", type=float, default=1e-4)
     ap.add_argument("--lr_disc", type=float, default=1e-4)
     ap.add_argument("--p_orig", type=float, default=0.3)
+    ap.add_argument("--p_synth", type=float, default=0.0, help="인공 잡음 비율")
     ap.add_argument("--snr", type=float, nargs=2, default=[-5, 20])
     ap.add_argument("--gan_w", type=float, default=0.05)
     ap.add_argument("--eval_every", type=int, default=1000)
@@ -141,7 +142,7 @@ def main():
     D = Discriminator(ndf=16).to(dev)
     if os.path.exists(a.disc):
         dk = torch.load(a.disc, map_location="cpu", weights_only=False)
-        dk = dk.get("discriminator", dk)
+        dk = dk.get("discriminator", dk.get("D", dk))
         D.load_state_dict(
             {k.replace("module.", ""): v for k, v in dk.items()}, strict=False
         )
@@ -180,6 +181,7 @@ def main():
         a.noise_dirs,
         a.seed + start,
     )
+    mixer.p_synth = a.p_synth
     import multiprocessing as mp
 
     pool = ProcessPoolExecutor(
