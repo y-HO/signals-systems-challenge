@@ -4,7 +4,7 @@
 | --- | --- |
 | 팀명 | 10사기 |
 | 브랜치 | `finetuned-deep` |
-| 커밋 | (제출 시 기입) |
+| 커밋 | `finetuned-deep` 브랜치의 마지막 커밋 |
 | Validation (164개) | PESQ-WB **4.170** / SNR **29.70 dB** |
 
 ## 방법 요약
